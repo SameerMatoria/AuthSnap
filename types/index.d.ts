@@ -20,6 +20,8 @@ export interface TokenSet {
   expiresAt: number | null;
   tokenType: string;
   scope: string | null;
+  /** Only set by providers that return one (Apple) */
+  idToken?: string;
 }
 
 export interface ProviderConfig {
@@ -150,7 +152,8 @@ export class BaseProvider {
   constructor(name: string, config: ProviderConfig, endpoints: { authorization: string; token: string; userinfo: string }, defaultScopes?: string[]);
 
   getAuthorizationURL(callbackURL: string, state: string): string;
-  exchangeCode(code: string, callbackURL: string): Promise<TokenSet>;
+  callbackMethod: 'GET' | 'POST';
+  exchangeCode(code: string, callbackURL: string, extra?: { state?: string }): Promise<TokenSet>;
   getProfile(accessToken: string, extra?: any): Promise<AuthUser>;
 }
 

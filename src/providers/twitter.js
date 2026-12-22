@@ -46,9 +46,10 @@ export class TwitterProvider extends BaseProvider {
   /**
    * Twitter requires HTTP Basic Auth (client_id:client_secret) for token exchange
    * instead of sending credentials in the body.
+   * The code_verifier is this login's own state, matching getAuthorizationURL.
    * @override
    */
-  async exchangeCode(code, callbackURL) {
+  async exchangeCode(code, callbackURL, { state } = {}) {
     const credentials = Buffer.from(
       `${this.config.clientId}:${this.config.clientSecret}`
     ).toString('base64');
@@ -57,7 +58,7 @@ export class TwitterProvider extends BaseProvider {
       code,
       redirect_uri: callbackURL,
       grant_type: 'authorization_code',
-      code_verifier: this._lastState || code,
+      code_verifier: state || code,
     });
 
     const response = await fetch(this.endpoints.token, {
@@ -87,31 +88,6 @@ export class TwitterProvider extends BaseProvider {
       tokenType: data.token_type || 'Bearer',
       scope: data.scope || null,
     };
-  }
-
-  /**
-   * Store the state so we can use it as code_verifier in exchangeCode.
-   * Called by the adapter before redirecting.
-   * @param {string} callbackURL
-   * @param {string} state
-   * @returns {string}
-   * @override
-   */
-  getAuthorizationURL(callbackURL, state) {
-    // Store state for use as code_verifier in exchangeCode
-    this._lastState = state;
-
-    const params = new URLSearchParams({
-      client_id: this.config.clientId,
-      redirect_uri: callbackURL,
-      response_type: 'code',
-      scope: this.scopes.join(' '),
-      state,
-      code_challenge: state,
-      code_challenge_method: 'plain',
-    });
-
-    return `${this.endpoints.authorization}?${params.toString()}`;
   }
 
   /**

@@ -1004,7 +1004,8 @@ A ready-made **Redis token store** example is available in `examples/stores/redi
 
 **Special behavior:**
 - Uses **OAuth 2.0 + OIDC** — profile comes from the **id_token JWT**, not a userinfo endpoint
-- Callback is **POST** (`response_mode=form_post`), not GET
+- Callback is **POST** (`response_mode=form_post`), not GET. AuthSnap registers the POST route and parses the form for you
+- The state cookie is `SameSite=None; Secure` for Apple only, because its callback is a cross-site POST. Your site must run on **HTTPS**
 - User's name is only provided on the **first** authorization
 - Client secret can be auto-generated as an ES256 JWT from `teamId`, `keyId`, and `privateKey`
 
@@ -1286,11 +1287,11 @@ Abstract base class for OAuth providers. Extend this to add custom providers.
 ## Running Tests
 
 ```bash
-npm test           # Single run (153 tests)
+npm test           # Single run (173 tests)
 npm run test:watch # Watch mode
 ```
 
-Tests cover: config validation, all 8 providers, JWT lifecycle, token store/refresh, route handlers, redirect validation, rate limiting, custom providers, protect middleware, RBAC, event system, account linking, and class instantiation — all without needing real OAuth credentials.
+Tests cover: config validation, all 8 providers, JWT lifecycle, token store/refresh, route handlers, redirect validation, rate limiting, full login flows on Express, Fastify and Hono, custom providers, protect middleware, RBAC, event system, account linking, and class instantiation — all without needing real OAuth credentials.
 
 ---
 

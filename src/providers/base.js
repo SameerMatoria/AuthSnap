@@ -19,6 +19,8 @@ export class BaseProvider {
     this.config = config;
     this.endpoints = endpoints;
     this.scopes = config.scopes || defaultScopes;
+    /** HTTP method the provider uses to call back: 'GET' or 'POST' */
+    this.callbackMethod = 'GET';
   }
 
   /**
@@ -43,6 +45,8 @@ export class BaseProvider {
    * Exchange an authorization code for tokens.
    * @param {string} code - Authorization code from callback
    * @param {string} callbackURL - The redirect_uri used during authorization
+   * @param {Object} [extra]
+   * @param {string} [extra.state] - State of this login (used by providers with PKCE)
    * @returns {Promise<import('../core/config.js').TokenSet>}
    */
   async exchangeCode(code, callbackURL) {

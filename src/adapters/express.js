@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, urlencoded } from 'express';
 import { handleLogin, handleCallback, handleCallbackError, handleLogout } from '../core/route-handler.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 
@@ -8,6 +8,7 @@ import { createRateLimiter } from '../middleware/rate-limit.js';
  * Routes generated (per provider):
  *   GET  {basePath}/{provider}          → Redirect to provider's OAuth consent screen
  *   GET  {basePath}/{provider}/callback → Handle OAuth callback, exchange code, create session
+ *   POST {basePath}/{provider}/callback → Same, for providers that POST their callback (Apple)
  *   GET  {basePath}/logout              → Clear session and redirect
  *
  * @param {import('../core/authsnap.js').AuthSnap} authSnap
@@ -34,11 +35,11 @@ export function createExpressAdapter(authSnap) {
         provider.config.callbackURL ||
         `${getBaseURL(req)}${basePath}/${providerName}/callback`;
 
-      const { redirectURL, state, secure } = handleLogin(authSnap, providerName, callbackURL, req);
+      const { redirectURL, state, secure, sameSite } = handleLogin(authSnap, providerName, callbackURL, req);
 
       res.cookie('authsnap_state', state, {
         httpOnly: true,
-        sameSite: 'lax',
+        sameSite,
         maxAge: 600_000,
         secure,
       });
@@ -47,9 +48,9 @@ export function createExpressAdapter(authSnap) {
     });
 
     // --- Callback route ---
-    router.get(`${basePath}/${providerName}/callback`, async (req, res) => {
+    const onCallback = async (req, res) => {
       try {
-        const { code, state } = req.query;
+        const { code, state, user } = req.method === 'POST' ? req.body : req.query;
         const storedState = getCookie(req, 'authsnap_state');
 
         res.clearCookie('authsnap_state');
@@ -59,7 +60,7 @@ export function createExpressAdapter(authSnap) {
           `${getBaseURL(req)}${basePath}/${providerName}/callback`;
 
         const { redirectURL, sessionCookie } = await handleCallback(
-          authSnap, providerName, code, state, storedState, callbackURL
+          authSnap, providerName, code, state, storedState, callbackURL, user
         );
 
         res.setHeader('Set-Cookie', sessionCookie);
@@ -68,7 +69,14 @@ export function createExpressAdapter(authSnap) {
         const { redirectURL } = handleCallbackError(authSnap, providerName, error);
         res.redirect(redirectURL);
       }
-    });
+    };
+
+    const callbackPath = `${basePath}/${providerName}/callback`;
+    if (provider.callbackMethod === 'POST') {
+      router.post(callbackPath, urlencoded({ extended: false }), onCallback);
+    } else {
+      router.get(callbackPath, onCallback);
+    }
   }
 
   // --- Logout route ---
