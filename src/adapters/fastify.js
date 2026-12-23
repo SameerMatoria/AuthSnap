@@ -40,12 +40,12 @@ export function createFastifyAdapter(authSnap) {
           provider.config.callbackURL ||
           `${getBaseURL(request)}${basePath}/${providerName}/callback`;
 
-        const { redirectURL, state, secure } = handleLogin(authSnap, providerName, callbackURL, request);
+        const { redirectURL, state, secure, sameSite } = handleLogin(authSnap, providerName, callbackURL, request);
 
         // Set state cookie
         reply.setCookie('authsnap_state', state, {
           httpOnly: true,
-          sameSite: 'lax',
+          sameSite,
           maxAge: 600,
           secure,
           path: '/',
@@ -55,9 +55,9 @@ export function createFastifyAdapter(authSnap) {
       });
 
       // --- Callback route ---
-      fastify.get(`${basePath}/${providerName}/callback`, async (request, reply) => {
+      const onCallback = async (request, reply) => {
         try {
-          const { code, state } = request.query;
+          const { code, state, user } = request.method === 'POST' ? request.body : request.query;
           const storedState = getCookie(request, 'authsnap_state');
 
           // Clear state cookie
@@ -68,7 +68,7 @@ export function createFastifyAdapter(authSnap) {
             `${getBaseURL(request)}${basePath}/${providerName}/callback`;
 
           const { redirectURL, sessionCookie } = await handleCallback(
-            authSnap, providerName, code, state, storedState, callbackURL
+            authSnap, providerName, code, state, storedState, callbackURL, user
           );
 
           reply.header('Set-Cookie', sessionCookie);
@@ -77,7 +77,23 @@ export function createFastifyAdapter(authSnap) {
           const { redirectURL } = handleCallbackError(authSnap, providerName, error);
           reply.redirect(redirectURL);
         }
-      });
+      };
+
+      const callbackPath = `${basePath}/${providerName}/callback`;
+      if (provider.callbackMethod === 'POST') {
+        // Own scope, so our form parser can't clash with the app's (e.g. @fastify/formbody)
+        fastify.register(async (scope) => {
+          const type = 'application/x-www-form-urlencoded';
+          if (!scope.hasContentTypeParser(type)) {
+            scope.addContentTypeParser(type, { parseAs: 'string' }, (_req, body, done) => {
+              done(null, Object.fromEntries(new URLSearchParams(body)));
+            });
+          }
+          scope.post(callbackPath, onCallback);
+        });
+      } else {
+        fastify.get(callbackPath, onCallback);
+      }
     }
 
     // --- Logout route ---

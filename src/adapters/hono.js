@@ -53,27 +53,27 @@ export function createHonoAdapter(authSnap) {
           provider.config.callbackURL ||
           `${getBaseURL(c)}${basePath}/${providerName}/callback`;
 
-        const { redirectURL, state, secure } = handleLogin(authSnap, providerName, callbackURL, c.req);
+        const { redirectURL, state, secure, sameSite } = handleLogin(authSnap, providerName, callbackURL, c.req);
 
         // Set state cookie via Set-Cookie header
         const stateCookie = buildCookie('authsnap_state', state, {
           httpOnly: true,
-          sameSite: 'Lax',
+          sameSite: sameSite === 'none' ? 'None' : 'Lax',
           maxAge: 600,
           secure,
           path: '/',
         });
 
-        return c.redirect(redirectURL, 302, {
-          headers: { 'Set-Cookie': stateCookie },
-        });
+        // c.redirect() takes no headers argument, so set the cookie on the context
+        c.header('Set-Cookie', stateCookie);
+        return c.redirect(redirectURL, 302);
       });
 
       // --- Callback route ---
-      authApp.get(`${basePath}/${providerName}/callback`, async (c) => {
+      const onCallback = async (c) => {
         try {
-          const code = c.req.query('code');
-          const state = c.req.query('state');
+          const { code, state, user } =
+            c.req.method === 'POST' ? await c.req.parseBody() : c.req.query();
           const storedState = getCookie(c, 'authsnap_state');
 
           const callbackURL =
@@ -81,7 +81,7 @@ export function createHonoAdapter(authSnap) {
             `${getBaseURL(c)}${basePath}/${providerName}/callback`;
 
           const { redirectURL, sessionCookie } = await handleCallback(
-            authSnap, providerName, code, state, storedState, callbackURL
+            authSnap, providerName, code, state, storedState, callbackURL, user
           );
 
           // Clear state cookie + set session cookie
@@ -99,7 +99,14 @@ export function createHonoAdapter(authSnap) {
           const { redirectURL } = handleCallbackError(authSnap, providerName, error);
           return c.redirect(redirectURL, 302);
         }
-      });
+      };
+
+      const callbackPath = `${basePath}/${providerName}/callback`;
+      if (provider.callbackMethod === 'POST') {
+        authApp.post(callbackPath, onCallback);
+      } else {
+        authApp.get(callbackPath, onCallback);
+      }
     }
 
     // --- Logout route ---

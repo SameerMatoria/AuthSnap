@@ -14,7 +14,8 @@ import { randomBytes } from 'node:crypto';
  * @typedef {Object} LoginResult
  * @property {string} redirectURL - URL to redirect the user to
  * @property {string} state - Generated CSRF state token
- * @property {boolean} secure - Whether cookies should be Secure
+ * @property {boolean} secure - Whether the state cookie should be Secure
+ * @property {'lax' | 'none'} sameSite - SameSite value for the state cookie
  */
 
 /**
@@ -39,7 +40,13 @@ export function handleLogin(authSnap, providerName, callbackURL, req) {
 
   const redirectURL = provider.getAuthorizationURL(callbackURL, state);
 
-  return { redirectURL, state, secure: config.session.secure };
+  // A provider that POSTs its callback makes a cross-site POST. Browsers only
+  // attach the state cookie to that if it is SameSite=None, which needs Secure.
+  if (provider.callbackMethod === 'POST') {
+    return { redirectURL, state, secure: true, sameSite: 'none' };
+  }
+
+  return { redirectURL, state, secure: config.session.secure, sameSite: 'lax' };
 }
 
 /**
@@ -56,9 +63,10 @@ export function handleLogin(authSnap, providerName, callbackURL, req) {
  * @param {string} state - State from query string
  * @param {string} storedState - State from cookie
  * @param {string} callbackURL - The callback URL used during authorization
+ * @param {string} [userParam] - JSON `user` field from a form POST callback (Apple, first login only)
  * @returns {Promise<CallbackResult>}
  */
-export async function handleCallback(authSnap, providerName, code, state, storedState, callbackURL) {
+export async function handleCallback(authSnap, providerName, code, state, storedState, callbackURL, userParam) {
   const { config, sessionManager } = authSnap;
   const provider = authSnap.getProvider(providerName);
 
@@ -72,10 +80,13 @@ export async function handleCallback(authSnap, providerName, code, state, stored
   }
 
   // Exchange code for tokens
-  const tokens = await provider.exchangeCode(code, callbackURL);
+  const tokens = await provider.exchangeCode(code, callbackURL, { state });
 
   // Fetch user profile
-  const user = await provider.getProfile(tokens.accessToken);
+  const user = await provider.getProfile(tokens.accessToken, {
+    idToken: tokens.idToken,
+    user: parseUserParam(userParam),
+  });
 
   // Store tokens if tokenStore is configured
   if (authSnap.tokenStore) {
@@ -107,6 +118,21 @@ export async function handleCallback(authSnap, providerName, code, state, stored
     redirectURL: safeRedirect,
     sessionCookie,
   };
+}
+
+/**
+ * Parse the optional `user` field of a form POST callback.
+ * It only carries a display name, so a malformed value is ignored.
+ * @param {string} [value]
+ * @returns {Object | undefined}
+ */
+function parseUserParam(value) {
+  if (typeof value !== 'string') return undefined;
+  try {
+    return JSON.parse(value) || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

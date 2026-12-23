@@ -30,6 +30,7 @@ export class AppleProvider extends BaseProvider {
   /** @param {import('../core/config.js').ProviderConfig} config */
   constructor(config) {
     super('apple', config, APPLE_ENDPOINTS, DEFAULT_SCOPES);
+    this.callbackMethod = 'POST'; // because of response_mode=form_post
   }
 
   /**
